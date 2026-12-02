@@ -49,6 +49,9 @@
             <properties>
                 <spring.profiles.active>test</spring.profiles.active>
             </properties>
+            <build>
+                <finalName>${project.name}-test</finalName>
+            </build>
         </profile>
         <!--生产环境-->
         <profile>
