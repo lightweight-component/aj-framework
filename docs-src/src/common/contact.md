@@ -8,8 +8,6 @@ tags:
 layout: layouts/aj-docs.njk
 ---
     <h1>联系</h1>
-    作者： Frank Cheung
-    <br />
     <br />
     Email：<a href="mailto:support@ajaxjs.com">support@ajaxjs.com</a>
     <br />
@@ -23,8 +21,8 @@ layout: layouts/aj-docs.njk
     <br />
     💬 微信群，扫描二维码加好友，说明：加群<br />
     <br />
-    <img src="/imgs/contact/qr-group.jpg" width="230" style="margin-left: 15px;" />
+    <img src="https://aj-util.ajaxjs.com/asset/docs/contact/qr-group.jpg" width="230" style="margin-left: 15px;" />
     <br />
     <br />
     微信公众号：<br />
-    <img src="/imgs/contact/qrcode_gzh.jpg" />
+    <img src="https://aj-util.ajaxjs.com/asset/docs/contact/qrcode_gzh.jpg" />
