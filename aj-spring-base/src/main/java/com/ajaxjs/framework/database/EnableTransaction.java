@@ -14,8 +14,6 @@ import java.lang.annotation.Target;
 
 /**
  * 标记为数据库事务
- * 
- * @author sp42 frank@ajaxjs.com
  *
  */
 @Target(ElementType.METHOD)

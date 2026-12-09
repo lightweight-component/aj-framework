@@ -3,6 +3,9 @@ package com.ajaxjs.framework.i18n;
 import com.ajaxjs.spring.DiContextUtil;
 import jakarta.servlet.http.HttpServletRequest;
 
+/**
+ * 多语言处理
+ */
 public class Internationalization {
     public static final String LANGUAGE_HEADER = "language";
 

@@ -1,7 +1,7 @@
 package com.ajaxjs.framework.i18n;
 
 /**
- * 多语言
+ * 多语言支持列表
  */
 public enum Language {
     /**

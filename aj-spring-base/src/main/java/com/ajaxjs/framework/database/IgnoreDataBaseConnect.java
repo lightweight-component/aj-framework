@@ -7,8 +7,6 @@ import java.lang.annotation.Target;
 
 /**
  * 忽略连接数据库
- *
- * @author Frank Cheung
  */
 @Target({ElementType.METHOD, ElementType.TYPE})
 @Retention(RetentionPolicy.RUNTIME)
