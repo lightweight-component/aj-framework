@@ -82,6 +82,7 @@ public class TraceXFilter implements Filter {
             try {
                 return StreamUtils.copyToString(wrapper.getInputStream(), StandardCharsets.UTF_8);
             } catch (IOException e) {
+                log.warn("getRequestBody.IOException", e);
                 throw new RuntimeException(e);
             }
         }

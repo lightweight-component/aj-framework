@@ -1,6 +1,7 @@
 package com.ajaxjs.framework.spring;
 
 //import org.springframework.expression.spel.support.MapAccessor;
+import com.ajaxjs.util.CommonConstant;
 import org.springframework.expression.EvaluationContext;
 import org.springframework.expression.Expression;
 import org.springframework.expression.ExpressionParser;
@@ -19,7 +20,8 @@ public class SimpleTemplate {
     public static String render(String template, Map<String, ?> model) {
         return HELPER.replacePlaceholders(template, key -> {
             Object obj = model.get(key);
-            return obj == null ? "" : obj.toString();
+
+            return obj == null ? CommonConstant.EMPTY_STRING : obj.toString();
         });
     }
 

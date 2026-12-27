@@ -1,1 +1,1 @@
-# Base library for Spring Starters
+# Base library for Spring Starters in the AJ Framework

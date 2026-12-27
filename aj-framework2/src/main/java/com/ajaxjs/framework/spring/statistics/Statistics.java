@@ -1,35 +1,29 @@
 package com.ajaxjs.framework.spring.statistics;
 
-import lombok.AllArgsConstructor;
 import lombok.Builder;
 import lombok.Data;
-import lombok.NoArgsConstructor;
 
-@Builder
 @Data
-@AllArgsConstructor
-@NoArgsConstructor
+@Builder
 public class Statistics {
     private String beanName;
 
-    private long beforeInstantiationTime;
+    private long beforeInstantiation;
 
-    private long afterInstantiationTime;
+    private long afterInstantiation;
 
-    private long beforeInitializationTime;
+    private long beforeInitialization;
 
-    private long afterInitializationTime;
+    private long afterInitialization;
 
+    /**
+     * calculateInstantiationCostTime + calculateInitializationCostTime
+     *
+     * @return The total cost time
+     */
     public long calculateTotalCostTime() {
-        return calculateInstantiationCostTime() + calculateInitializationCostTime();
-    }
-
-    public long calculateInstantiationCostTime() {
-        return afterInstantiationTime - beforeInstantiationTime;
-    }
-
-    public long calculateInitializationCostTime() {
-        return afterInitializationTime - beforeInitializationTime;
+        // calculateInstantiationCostTime+calculateInitializationCostTime
+        return (afterInstantiation - beforeInstantiation) + (afterInitialization - beforeInitialization);
     }
 
     public String toConsoleString() {

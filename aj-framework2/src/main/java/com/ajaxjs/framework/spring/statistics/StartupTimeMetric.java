@@ -16,7 +16,6 @@ import java.util.List;
 import java.util.Map;
 import java.util.TreeMap;
 import java.util.concurrent.atomic.AtomicBoolean;
-import java.util.stream.Collectors;
 
 /**
  * 用于调优的处理器
@@ -33,7 +32,7 @@ public class StartupTimeMetric implements InstantiationAwareBeanPostProcessor, P
     @Override
     public Object postProcessBeforeInstantiation(Class beanClass, String beanName) throws BeansException {
         String beanClassName = beanClass.getName();
-        Statistics s = Statistics.builder().beanName(beanClassName).beforeInstantiationTime(System.currentTimeMillis()).build();
+        Statistics s = Statistics.builder().beanName(beanClassName).beforeInstantiation(System.currentTimeMillis()).build();
 
         statisticsMap.put(beanClassName, s);
 
@@ -49,7 +48,7 @@ public class StartupTimeMetric implements InstantiationAwareBeanPostProcessor, P
         Statistics s = statisticsMap.get(beanClassName);
 
         if (s != null)
-            s.setAfterInstantiationTime(System.currentTimeMillis());
+            s.setAfterInstantiation(System.currentTimeMillis());
 
         return true;
 
@@ -62,7 +61,7 @@ public class StartupTimeMetric implements InstantiationAwareBeanPostProcessor, P
     public Object postProcessBeforeInitialization(Object bean, String beanName) throws BeansException {
         String beanClassName = bean.getClass().getName();
         Statistics s = statisticsMap.getOrDefault(beanClassName, Statistics.builder().beanName(beanClassName).build());
-        s.setBeforeInitializationTime(System.currentTimeMillis());
+        s.setBeforeInitialization(System.currentTimeMillis());
 
         statisticsMap.putIfAbsent(beanClassName, s);
 
@@ -78,7 +77,7 @@ public class StartupTimeMetric implements InstantiationAwareBeanPostProcessor, P
         Statistics s = statisticsMap.get(beanClassName);
 
         if (s != null)
-            s.setAfterInitializationTime(System.currentTimeMillis());
+            s.setAfterInitialization(System.currentTimeMillis());
 
         return bean;
     }
@@ -97,7 +96,7 @@ public class StartupTimeMetric implements InstantiationAwareBeanPostProcessor, P
         if (START_LOCK.compareAndSet(false, true)) {
             List<Statistics> sList = statisticsMap.values().stream()
                     .sorted(Comparator.comparing(Statistics::calculateTotalCostTime).reversed())
-                    .collect(Collectors.toList());
+                    .toList();
 
             StringBuilder sb = new StringBuilder();
             sList.forEach(_s -> sb.append(_s.toConsoleString()));

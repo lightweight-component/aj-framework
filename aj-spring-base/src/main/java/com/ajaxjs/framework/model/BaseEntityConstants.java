@@ -4,10 +4,7 @@ import java.util.HashMap;
 import java.util.Map;
 
 public interface BaseEntityConstants {
-    /**
-     *
-     */
-    Map<Integer, String> STATE = new HashMap<Integer, String>() {
+    Map<Integer, String> STATE = new HashMap<>() {
         private static final long serialVersionUID = -873485978038563365L;
 
         {

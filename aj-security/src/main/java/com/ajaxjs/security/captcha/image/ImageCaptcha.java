@@ -1,7 +1,7 @@
 package com.ajaxjs.security.captcha.image;
 
 import com.ajaxjs.security.InterceptorAction;
-import com.ajaxjs.spring.Inter18n;
+import com.ajaxjs.framework.i18n.Inter18n;
 import com.ajaxjs.util.ObjectHelper;
 import com.ajaxjs.util.RandomTools;
 import jakarta.servlet.http.HttpServletRequest;
