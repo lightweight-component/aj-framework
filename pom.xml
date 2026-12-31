@@ -15,6 +15,7 @@
         <module>aj-fileupload</module>
 <!--        <module>aj-message</module>-->
         <module>aj-wechat</module>
+        <module>aj-framework</module>
         <module>aj-framework2</module>
         <module>aj-beanvalidator</module>
     </modules>

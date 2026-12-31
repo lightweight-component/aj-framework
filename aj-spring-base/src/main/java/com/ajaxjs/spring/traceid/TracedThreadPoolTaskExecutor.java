@@ -25,9 +25,18 @@ public class TracedThreadPoolTaskExecutor extends ThreadPoolTaskExecutor {
         return super.submit(wrap(task, MDC.getCopyOfContextMap()));
     }
 
-    private static void setTraceIdIfAbsent() {
-        if (MDC.get(Trace.TRACE_KEY) == null)
+    private static Map<String, String> getPrevious(Map<String, String> context) {
+        Map<String, String> previous = MDC.getCopyOfContextMap();
+
+        if (context == null)
+            MDC.clear();
+        else
+            MDC.setContextMap(context);
+
+        if (MDC.get(Trace.TRACE_KEY) == null) // setTraceIdIfAbsent
             MDC.put(Trace.TRACE_KEY, RandomTools.uuidV7());
+
+        return previous;
     }
 
     /**
@@ -36,14 +45,7 @@ public class TracedThreadPoolTaskExecutor extends ThreadPoolTaskExecutor {
      */
     private static <T> Callable<T> wrap(Callable<T> callable, Map<String, String> context) {
         return () -> {
-            Map<String, String> previous = MDC.getCopyOfContextMap();
-
-            if (context == null)
-                MDC.clear();
-            else
-                MDC.setContextMap(context);
-
-            setTraceIdIfAbsent();
+            Map<String, String> previous = getPrevious(context);
 
             try {
                 return callable.call();
@@ -62,14 +64,7 @@ public class TracedThreadPoolTaskExecutor extends ThreadPoolTaskExecutor {
      */
     private static Runnable wrap(Runnable runnable, Map<String, String> context) {
         return () -> {
-            Map<String, String> previous = MDC.getCopyOfContextMap();
-
-            if (context == null)
-                MDC.clear();
-            else
-                MDC.setContextMap(context);
-
-            setTraceIdIfAbsent();
+            Map<String, String> previous = getPrevious(context);
 
             try {
                 runnable.run();
