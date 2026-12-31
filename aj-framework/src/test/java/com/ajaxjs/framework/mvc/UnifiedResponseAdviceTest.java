@@ -2,6 +2,7 @@ package com.ajaxjs.framework.mvc;
 
 import com.ajaxjs.framework.mvc.annotation.BizAction;
 import com.ajaxjs.framework.mvc.annotation.PureOutput;
+import com.ajaxjs.framework.mvc.filter.RequestLogger;
 import jakarta.servlet.http.HttpServletResponse;
 import org.junit.jupiter.api.Test;
 import org.springframework.core.io.ByteArrayResource;
@@ -11,15 +12,13 @@ import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.setup.MockMvcBuilders;
-import org.springframework.web.bind.annotation.DeleteMapping;
-import org.springframework.web.bind.annotation.GetMapping;
-import org.springframework.web.bind.annotation.ResponseStatus;
-import org.springframework.web.bind.annotation.RestController;
+import org.springframework.web.bind.annotation.*;
 import tools.jackson.databind.json.JsonMapper;
 
 import java.io.IOException;
 import java.util.List;
 
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.*;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.*;
 
@@ -121,6 +120,12 @@ class UnifiedResponseAdviceTest {
         void manual(HttpServletResponse response) throws IOException {
             response.getWriter().write("manual");
         }
+
+        @GetMapping("/wrapped-empty")
+        ResponseResultWrapper<String> wrappedEmpty(HttpServletResponse response, @RequestParam("code") int code) {
+            response.setStatus(code);
+            return ResponseResultWrapper.success("must not be written");
+        }
     }
 
     @PureOutput
@@ -186,6 +191,17 @@ class UnifiedResponseAdviceTest {
         mvc.perform(get("/attachment")).andExpect(content().string("report"));
         for (String path : List.of("/bytes", "/file"))
             mvc.perform(get(path)).andExpect(content().bytes(new byte[]{0, 1, -1}));
+    }
+
+    @Test
+    void checksStatusBeforeSavingOrWritingExistingWrapper() throws Exception {
+        for (int code : List.of(103, 204, 205, 304)) {
+            mvc.perform(get("/wrapped-empty").param("code", String.valueOf(code))
+                            .requestAttr(RequestLogger.START_TIME_ATTRIBUTE, 1L))
+                    .andExpect(status().is(code))
+                    .andExpect(content().string(""))
+                    .andExpect(result -> assertNull(result.getRequest().getAttribute(RequestLogger.RESPONSE_RESULT_ATTRIBUTE)));
+        }
     }
 
     @Test

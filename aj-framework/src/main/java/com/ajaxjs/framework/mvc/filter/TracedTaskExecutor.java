@@ -3,77 +3,69 @@ package com.ajaxjs.framework.mvc.filter;
 import com.ajaxjs.util.RandomTools;
 import com.ajaxjs.util.log.Trace;
 import org.slf4j.MDC;
+import org.springframework.core.task.TaskDecorator;
 import org.springframework.scheduling.concurrent.ThreadPoolTaskExecutor;
 
 import java.util.Map;
-import java.util.concurrent.Callable;
-import java.util.concurrent.Future;
 
+/**
+ * 将提交线程的 MDC 快照传播到线程池任务。缺少链路标识时为该任务生成标识，
+ * 任务正常结束或抛出异常后均恢复工作线程原有的 MDC。
+ */
 public class TracedTaskExecutor extends ThreadPoolTaskExecutor {
-    @Override
-    public void execute(Runnable task) {
-        super.execute(wrap(task, MDC.getCopyOfContextMap()));
+    /**
+     * 为执行和提交的任务安装 MDC 装饰器。
+     */
+    public TracedTaskExecutor() {
+        super.setTaskDecorator(TracedTaskExecutor::trace);
     }
 
+    // 业务自定义装饰器也在追踪上下文中运行，避免替换掉 MDC 传播逻辑。
+
+    /**
+     * 组合业务装饰器与 MDC 装饰器。业务装饰后的任务在提交方的追踪上下文中执行。
+     *
+     * @param decorator 应用于任务的业务装饰器
+     */
     @Override
-    public <T> Future<T> submit(Callable<T> task) {
-        return super.submit(wrap(task, MDC.getCopyOfContextMap()));
+    public void setTaskDecorator(TaskDecorator decorator) {
+        super.setTaskDecorator(task -> trace(decorator.decorate(task)));
     }
 
-    @Override
-    public Future<?> submit(Runnable task) {
-        return super.submit(wrap(task, MDC.getCopyOfContextMap()));
+    /**
+     * 在提交时复制 MDC，在执行时保存并恢复工作线程的上下文。
+     *
+     * @param task 原始任务或业务装饰后的任务
+     * @return 带有独立 MDC 上下文的任务
+     */
+    private static Runnable trace(Runnable task) {
+        Map<String, String> caller = MDC.getCopyOfContextMap();
+
+        return () -> {
+            Map<String, String> previous = MDC.getCopyOfContextMap();
+
+            try {
+                restore(caller);
+
+                if (MDC.get(Trace.TRACE_KEY) == null)
+                    MDC.put(Trace.TRACE_KEY, RandomTools.uuidV7());
+
+                task.run();
+            } finally {
+                restore(previous);
+            }
+        };
     }
 
-    private static Map<String, String> getPrevious(Map<String, String> context) {
-        Map<String, String> previous = MDC.getCopyOfContextMap();
-
+    /**
+     * 替换当前线程的完整 MDC。
+     *
+     * @param context 待安装的快照，为 {@code null} 时清空当前上下文
+     */
+    private static void restore(Map<String, String> context) {
         if (context == null)
             MDC.clear();
         else
             MDC.setContextMap(context);
-
-        if (MDC.get(Trace.TRACE_KEY) == null) // setTraceIdIfAbsent
-            MDC.put(Trace.TRACE_KEY, RandomTools.uuidV7());
-
-        return previous;
-    }
-
-    /**
-     * 封装 Callable，复制 MDC 上下文
-     * 用于父线程向线程池中提交任务时，将自身 MDC 中的数据复制给子线程
-     */
-    private static <T> Callable<T> wrap(Callable<T> callable, Map<String, String> context) {
-        return () -> {
-            Map<String, String> previous = getPrevious(context);
-
-            try {
-                return callable.call();
-            } finally {
-                if (previous == null) // 恢复线程池线程原来的 MDC，避免影响下一次任务
-                    MDC.clear();
-                else
-                    MDC.setContextMap(previous);
-            }
-        };
-    }
-
-    /**
-     * 封装 Runnable，复制 MDC 上下文
-     * 用于父线程向线程池中提交任务时，将自身 MDC 中的数据复制给子线程
-     */
-    private static Runnable wrap(Runnable runnable, Map<String, String> context) {
-        return () -> {
-            Map<String, String> previous = getPrevious(context);
-
-            try {
-                runnable.run();
-            } finally {
-                if (previous == null) // 恢复线程池线程原来的 MDC，避免影响下一次任务
-                    MDC.clear();
-                else
-                    MDC.setContextMap(previous);
-            }
-        };
     }
 }

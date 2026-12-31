@@ -49,7 +49,7 @@ public class AutoConfiguration implements WebMvcConfigurer {
 
     @Override
     public void addInterceptors(InterceptorRegistry registry) {
-        registry.addInterceptor(new RequestLogger()).order(0);
+            registry.addInterceptor(new RequestLogger()).order(0);
 
         if (!disableAutoConnect)
             registry.addInterceptor(new DataBaseConnection());

@@ -4,7 +4,6 @@ import com.ajaxjs.framework.mvc.ResponseResultWrapper;
 import com.ajaxjs.framework.mvc.annotation.BizAction;
 import com.ajaxjs.framework.spring.DiContextUtil;
 import com.ajaxjs.util.CommonConstant;
-import com.ajaxjs.util.JsonUtil;
 import com.ajaxjs.util.ObjectHelper;
 import com.ajaxjs.util.date.DateTools;
 import com.ajaxjs.util.log.EnableOperationLog;
@@ -17,27 +16,69 @@ import org.slf4j.MDC;
 import org.springframework.web.method.HandlerMethod;
 import org.springframework.web.servlet.HandlerInterceptor;
 
-import java.util.Arrays;
-import java.util.Map;
 import java.util.concurrent.TimeUnit;
 
 /**
- * 全局的控制器拦截器
- * 记录请求入参和执行时间统计
- * 可以参考 Spring 的 CommonsRequestLoggingFilter
+ * 记录控制器请求的入参、处理耗时、异常类型与响应结果。
+ * <p>首次派发在参数绑定前打印请求信息。后续异步派发复用计时起点并恢复方法级 MDC。
+ * 请求完成后清理计时、异常和结果属性，线程 MDC 由 {@link TraceXFilter} 恢复。
  */
 @Slf4j
 public class RequestLogger implements HandlerInterceptor {
+    /**
+     * 首次调用 {@link System#nanoTime()} 的结果所在的请求属性名，同时标记是否启用完成日志。
+     */
     public static final String START_TIME_ATTRIBUTE = RequestLogger.class.getName() + ".startNanos";
 
+    /**
+     * 存放待记录响应对象的请求属性名。写入完成日志前才对其副本脱敏。
+     */
     public static final String RESPONSE_RESULT_ATTRIBUTE = RequestLogger.class.getName() + ".responseResult";
 
+    /**
+     * 存放已由 MVC 处理的异常的请求属性名。完成回调未收到异常时从这里读取。
+     */
     public static final String EXCEPTION_ATTRIBUTE = RequestLogger.class.getName() + ".exception";
 
+    /**
+     * 静默参数启用时要求的精确字符串值。
+     */
     public static final String TRUE = "true";
 
+    /**
+     * 客户端请求参数名。值为 {@code true} 时跳过本拦截器的计时、日志和方法级 MDC 设置。
+     */
     private static final String SILENT_LOG = "silent_log";
 
+    /**
+     * 是否记录缓存的 JSON 请求正文，不影响参数和响应日志。
+     */
+    private final boolean logBody;
+
+    /**
+     * 手动注册时保留原有的正文日志行为。
+     */
+    public RequestLogger() {
+        this(true);
+    }
+
+    /**
+     * 指定请求正文的日志策略。
+     *
+     * @param logBody 是否记录脱敏后的 JSON 请求正文
+     */
+    public RequestLogger(boolean logBody) {
+        this.logBody = logBody;
+    }
+
+    /**
+     * 在控制器参数绑定前记录查询参数、表单字段和已缓存的 JSON。异步再次派发时不重复打印。
+     *
+     * @param req     当前请求
+     * @param resp    当前响应
+     * @param handler MVC 选定的处理器
+     * @return 返回 {@code true} 让 MVC 继续处理请求
+     */
     @Override
     public boolean preHandle(HttpServletRequest req, HttpServletResponse resp, Object handler) {
         if (!(handler instanceof HandlerMethod method) || TRUE.equals(req.getParameter(SILENT_LOG)))
@@ -62,20 +103,13 @@ public class RequestLogger implements HandlerInterceptor {
             if (!first)
                 return true;
 
-            StringBuilder sb = new StringBuilder();
-            Map<String, String[]> parameterMap = req.getParameterMap();
-
-            if (!parameterMap.isEmpty()) {
-                for (String key : parameterMap.keySet())
-                    sb.append(key).append("=").append(Arrays.toString(parameterMap.get(key))).append(" ");
-            }
-
+            String params = RequestLogSanitizer.params(req.getParameterMap());
             String bizActionName = bizAction != null ? bizAction.value() : "unknown";
             String httpInfo = req.getMethod() + " " + req.getRequestURI();
             String controllerInfo = method.toString();
-            String body = TraceXFilter.getRequestBody(req);
+            String body = logBody ? RequestLogSanitizer.body(BufferedRequestWrapper.cachedText(req)) : null;
 
-            printLog(httpInfo, bizActionName, null, sb.toString(), body, controllerInfo);
+            printLog(httpInfo, bizActionName, null, params, body, controllerInfo);
         } catch (RuntimeException e) {
             log.warn("记录请求信息失败", e);
         }
@@ -83,6 +117,14 @@ public class RequestLogger implements HandlerInterceptor {
         return true;
     }
 
+    /**
+     * 输出状态码、耗时和可用的响应结果。优先记录 MVC 传入的异常，随后清理请求日志属性。
+     *
+     * @param request  当前请求
+     * @param response 已完成处理的响应
+     * @param handler  本次请求的处理器
+     * @param ex       未被 MVC 处理的异常，可为空
+     */
     @Override
     public void afterCompletion(HttpServletRequest request, HttpServletResponse response, Object handler, Exception ex) {
         if (!(request.getAttribute(START_TIME_ATTRIBUTE) instanceof Long start))
@@ -105,7 +147,7 @@ public class RequestLogger implements HandlerInterceptor {
             if (failure != null)
                 box.line("Exception:       ", failure.getClass().getName());
             if (result != null)
-                box.line("Response Result: ", JsonUtil.toJson(result));
+                box.line("Response Result: ", RequestLogSanitizer.result(result));
 
             String message = box.boxEnd();
             Trace.saveLogToMDC(message);
@@ -119,18 +161,37 @@ public class RequestLogger implements HandlerInterceptor {
         }
     }
 
+    /**
+     * 仅为已开始计时的请求保留异常，供完成回调读取。
+     *
+     * @param request 发生异常的请求
+     * @param error   异常处理器收到的原始异常
+     */
     public static void saveException(HttpServletRequest request, Exception error) {
         if (request.getAttribute(START_TIME_ATTRIBUTE) != null)
             request.setAttribute(EXCEPTION_ATTRIBUTE, error);
     }
 
+    /**
+     * 仅为已开始计时的请求保留响应对象引用。
+     *
+     * @param request 当前请求
+     * @param result  即将由消息转换器写出的响应
+     */
     public static void saveResult(HttpServletRequest request, ResponseResultWrapper<?> result) {
         if (request.getAttribute(START_TIME_ATTRIBUTE) != null)
             request.setAttribute(RESPONSE_RESULT_ATTRIBUTE, result);
     }
 
     /**
-     * 打印请求方法、地址、参数及控制器信息。
+     * 将调用方准备的文本写入 MDC 和 INFO 日志。此方法直接排版，调用前需完成参数和正文的脱敏与截断。
+     *
+     * @param httpInfo       请求方法与 URI
+     * @param bizActionName  业务操作名
+     * @param ip             客户端地址，可为空
+     * @param params         已脱敏的请求参数
+     * @param body           已脱敏的请求正文
+     * @param controllerInfo 控制器方法描述
      */
     public static void printLog(String httpInfo, String bizActionName, String ip, String params, String body, String controllerInfo) {
         TextBox box = new TextBox();

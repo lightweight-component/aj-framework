@@ -1,41 +1,64 @@
 package com.ajaxjs.framework.mvc.filter;
 
-import com.ajaxjs.util.CommonConstant;
-import com.ajaxjs.util.ObjectHelper;
 import com.ajaxjs.util.RandomTools;
-import com.ajaxjs.util.httpremote.model.HttpConstant;
 import com.ajaxjs.util.httpremote.model.HttpMethod;
 import com.ajaxjs.util.log.Trace;
 import jakarta.servlet.*;
-import jakarta.servlet.annotation.WebFilter;
 import jakarta.servlet.http.HttpServletRequest;
-import jakarta.servlet.http.HttpServletRequestWrapper;
-import lombok.extern.slf4j.Slf4j;
 import org.slf4j.MDC;
-import org.springframework.core.Ordered;
-import org.springframework.core.annotation.Order;
-import org.springframework.stereotype.Component;
-import org.springframework.util.StreamUtils;
+import org.springframework.http.MediaType;
 import org.springframework.util.StringUtils;
-import org.springframework.web.util.ContentCachingRequestWrapper;
 
 import java.io.IOException;
-import java.io.UnsupportedEncodingException;
-import java.nio.charset.StandardCharsets;
 import java.util.Map;
 
 /**
- * 管理请求线程的 MDC，按需缓存请求体。
+ * 为 HTTP 请求建立链路上下文，并按需缓存可重复读取的 JSON 请求体。
+ * <p>请求属性保存跨派发复用的链路标识，MDC 只在当前过滤链执行期间使用。
+ * 过滤链退出时恢复进入前的 MDC，避免容器复用线程时遗留请求数据。
  */
-@Slf4j
-@Component
-@WebFilter("/**")
-@Order(Ordered.HIGHEST_PRECEDENCE + 1)  // 比最高优先级稍低，避免冲突
 public class TraceXFilter implements Filter {
-    private final static String X_TRACE = "x-trace";
+    /**
+     * 过滤器允许提前读取的最大正文长度，单位为字节。超限请求直接传给下游。
+     */
+    static final int MAX_CACHED_BODY_BYTES = 1024 * 1024;
 
+    /**
+     * 上游传入链路标识的 HTTP 请求头名称。
+     */
+    private static final String X_TRACE = "x-trace";
+
+    /**
+     * 请求属性名，用于在同一请求的后续派发中找回链路标识。
+     */
     private static final String TRACE_ATTRIBUTE = TraceXFilter.class.getName() + ".traceId";
 
+    /** 是否为请求日志缓存符合条件的 JSON 正文。 */
+    private final boolean cacheBody;
+
+    /** 手动创建时保留原有的请求体回放行为。 */
+    public TraceXFilter() {
+        this(true);
+    }
+
+    /**
+     * 指定请求体缓存策略，不影响链路标识和 MDC 清理。
+     *
+     * @param cacheBody 是否允许提前读取 JSON 正文
+     */
+    public TraceXFilter(boolean cacheBody) {
+        this.cacheBody = cacheBody;
+    }
+
+    /**
+     * 执行 HTTP 过滤链。无论下游正常返回还是抛出异常，都恢复进入前的 MDC。
+     *
+     * @param request  当前 HTTP 请求
+     * @param response 当前响应
+     * @param chain    后续过滤链
+     * @throws IOException      过滤链执行期间发生 I/O 错误
+     * @throws ServletException 下游 Servlet 或过滤器处理失败
+     */
     @Override
     public void doFilter(ServletRequest request, ServletResponse response, FilterChain chain) throws IOException, ServletException {
         HttpServletRequest req = (HttpServletRequest) request;
@@ -51,6 +74,15 @@ public class TraceXFilter implements Filter {
         }
     }
 
+    /**
+     * 直接放行 OPTIONS。其他请求优先复用已有标识，再尝试读取请求头，最后按需生成标识。
+     *
+     * @param req      当前 HTTP 请求
+     * @param response 当前响应
+     * @param chain    后续过滤链
+     * @throws IOException      后续过滤链发生 I/O 错误
+     * @throws ServletException 下游组件处理失败
+     */
     private void filterRequest(HttpServletRequest req, ServletResponse response, FilterChain chain) throws IOException, ServletException {
         String method = req.getMethod();
 
@@ -72,91 +104,30 @@ public class TraceXFilter implements Filter {
         }
 
         MDC.put(Trace.TRACE_KEY, traceId);
-        String contentType = req.getContentType();
-        String get = HttpMethod.GET.toString();
-
-        if (req.getDispatcherType() == DispatcherType.REQUEST && !get.equalsIgnoreCase(method) && ObjectHelper.hasText(contentType)) {
-            HttpServletRequestWrapper wrappedRequest = null;
-
-            if (HttpMethod.POST.toString().equals(method) && contentType.contains(HttpConstant.CONTENT_TYPE_FORM)) {
-                wrappedRequest = new ContentCachingRequestWrapper(req, 0);
-                /* Manually trigger stream */
-//            wrappedRequest.getParameterNames();
-//            System.out.println("Request Body: " + getStreamBodyAsStr(wrappedRequest));
-            } else if (contentType.contains(HttpConstant.CONTENT_TYPE_FORM) || contentType.contains(HttpConstant.CONTENT_TYPE_JSON))
-                wrappedRequest = new BufferedRequestWrapper(req);
-
-            chain.doFilter(wrappedRequest == null ? req : wrappedRequest, response);
-        } else
-            chain.doFilter(req, response); // GET 请求不记录
+        chain.doFilter(cacheBody && shouldCache(req) ? new BufferedRequestWrapper(req) : req, response);
     }
-
-    public static String getRequestBody(HttpServletRequest request) {
-        if (request instanceof BufferedRequestWrapper) {
-            BufferedRequestWrapper wrapper = (BufferedRequestWrapper) request;
-
-            try {
-                return StreamUtils.copyToString(wrapper.getInputStream(), StandardCharsets.UTF_8);
-            } catch (IOException e) {
-                log.warn("getRequestBody.IOException", e);
-                throw new RuntimeException(e);
-            }
-        }
-
-        return CommonConstant.EMPTY_STRING;
-    }
-
-//    public static String getRequestBody(HttpServletRequest request) {
-//        if (request instanceof ContentCachingRequestWrapper) {
-//            ContentCachingRequestWrapper wrapper = (ContentCachingRequestWrapper) request;
-//            byte[] contentAsByteArray = wrapper.getContentAsByteArray();
-//
-//            if (contentAsByteArray.length == 0) {
-//                try {
-//                    return StreamUtils.copyToString(wrapper.getInputStream(), StandardCharsets.UTF_8);
-//                } catch (IOException e) {
-//                    throw new RuntimeException(e);
-//                }
-//            }
-//
-//            return new String(contentAsByteArray, StandardCharsets.UTF_8);
-//        }
-//
-//        return "";
-//    }
 
     /**
-     * Get the stream data as string from request body.
-     * This method is to replace:
-     * <p>
-     * try (ServletInputStream inputStream = req.getInputStream()) {
-     * raw = StreamUtils.copyToString(inputStream, StandardCharsets.UTF_8);
-     * } catch (IOException e) {
-     * throw new RuntimeException(e);
-     * }
-     * <p>
-     * Since ContentCachingRequestWrapper is used.
+     * 检查首次派发的非 GET 请求是否包含长度已知、未超限且未声明内容编码的 JSON。
      *
-     * @return The raw body
+     * @param request 待检查的请求
+     * @return 是否使用 {@link BufferedRequestWrapper} 缓存正文
      */
-    public static String getStreamBodyAsStr(HttpServletRequest req) {
-        if (req instanceof ContentCachingRequestWrapper) {
-            ContentCachingRequestWrapper wrappedRequest = (ContentCachingRequestWrapper) req;
-            byte[] cachedBody = wrappedRequest.getContentAsByteArray();
+    private static boolean shouldCache(HttpServletRequest request) {
+        long length = request.getContentLengthLong();
 
-            try {
-                return new String(cachedBody, wrappedRequest.getCharacterEncoding());
-            } catch (UnsupportedEncodingException e) {
-                log.warn("UnsupportedEncodingException", e);
-                throw new RuntimeException(e);
-            }
-        } else {
-            try (ServletInputStream inputStream = req.getInputStream()) {
-                return StreamUtils.copyToString(inputStream, StandardCharsets.UTF_8);
-            } catch (IOException e) {
-                log.warn("getStreamBodyAsStr", e);
-                throw new RuntimeException(e);
-            }
+        // 未知长度和超限请求直接交给下游，不能为日志预读或截断业务输入流。
+        if (request.getDispatcherType() != DispatcherType.REQUEST || length <= 0 || length > MAX_CACHED_BODY_BYTES
+                || "GET".equalsIgnoreCase(request.getMethod()) || request.getContentType() == null
+                || request.getHeader("Content-Encoding") != null)
+            return false;
+
+        try {
+            MediaType type = MediaType.parseMediaType(request.getContentType());
+            return type.isConcrete() && "application".equalsIgnoreCase(type.getType())
+                    && ("json".equalsIgnoreCase(type.getSubtype()) || type.getSubtype().endsWith("+json"));
+        } catch (IllegalArgumentException invalidType) {
+            return false;
         }
     }
 }

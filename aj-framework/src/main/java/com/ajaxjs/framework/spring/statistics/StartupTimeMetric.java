@@ -18,11 +18,11 @@ import java.util.TreeMap;
 import java.util.concurrent.atomic.AtomicBoolean;
 
 /**
- * 用于调优的处理器
+ * 统计 Spring Bean 的实例化和初始化耗时。设置 {@code aj.startup-time-metric.enabled=true} 后启用。
  */
 @Slf4j
 @Component
-@ConditionalOnProperty(name = "aj-framework.startupTimeMetric.enabled", havingValue = "true")
+@ConditionalOnProperty(prefix = "aj.startup-time-metric", name = "enabled", havingValue = "true")
 public class StartupTimeMetric implements InstantiationAwareBeanPostProcessor, PriorityOrdered, ApplicationListener<ContextRefreshedEvent>, MergedBeanDefinitionPostProcessor {
     private final Map<String, Statistics> statisticsMap = new TreeMap<>();
 

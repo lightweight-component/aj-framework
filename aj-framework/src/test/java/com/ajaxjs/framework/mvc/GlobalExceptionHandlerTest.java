@@ -4,6 +4,7 @@ import com.ajaxjs.framework.model.BusinessException;
 import com.ajaxjs.framework.mvc.filter.RequestLogger;
 import org.junit.jupiter.api.Test;
 import org.springframework.core.MethodParameter;
+import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
 import org.springframework.mock.web.MockHttpServletRequest;
 import org.springframework.mock.web.MockHttpServletResponse;
@@ -49,14 +50,14 @@ class GlobalExceptionHandlerTest {
         errors.addError(new ObjectError("input", null));
         errors.addError(new ObjectError("input", "信息不完整"));
 
-        assertFailure(handler.handleValidation(request, invalid(errors)), "400", "年龄无效；信息不完整");
+        assertFailure(handler.handleValidation(request, response, invalid(errors)), "400", "年龄无效；信息不完整");
     }
 
     @Test
     void fallsBackWhenValidationMessagesAreBlank() throws Exception {
         var errors = new BeanPropertyBindingResult(new Input(1), "input");
         errors.addError(new ObjectError("input", " "));
-        assertFailure(handler.handleValidation(request, invalid(errors)), "400", "请求字段校验失败。");
+        assertFailure(handler.handleValidation(request, response, invalid(errors)), "400", "请求字段校验失败。");
     }
 
     @Test
@@ -66,10 +67,10 @@ class GlobalExceptionHandlerTest {
         error.initCause(new IllegalStateException("SQL details"));
         request.setAttribute(RequestLogger.START_TIME_ATTRIBUTE, System.nanoTime());
 
-        assertFailure(handler.handleBusiness(request, error), "USER_EXISTS", "用户名已存在");
+        assertFailure(handler.handleBusiness(request, response, error), "USER_EXISTS", "用户名已存在");
         assertSame(error, request.getAttribute(RequestLogger.EXCEPTION_ATTRIBUTE));
         var silent = new MockHttpServletRequest();
-        handler.handleBusiness(silent, error);
+        handler.handleBusiness(silent, response, error);
         assertNull(silent.getAttribute(RequestLogger.EXCEPTION_ATTRIBUTE));
     }
 
@@ -77,17 +78,17 @@ class GlobalExceptionHandlerTest {
     void suppliesMissingBusinessCodeAndMessage() {
         var error = new BusinessException(" ");
         error.setErrCode(null);
-        assertFailure(handler.handleBusiness(request, error), "400", "业务处理失败。");
+        assertFailure(handler.handleBusiness(request, response, error), "400", "业务处理失败。");
     }
 
     @Test
     void hidesArgumentDetails() {
-        assertFailure(handler.handleBadRequest(request, new IllegalArgumentException("secret")), "400", "请求参数错误。");
+        assertFailure(handler.handleBadRequest(request, response, new IllegalArgumentException("secret")), "400", "请求参数错误。");
     }
 
     @Test
     void hidesSecurityDetails() {
-        assertFailure(handler.handleForbidden(request, new SecurityException("secret")), "403", "无权访问。");
+        assertFailure(handler.handleForbidden(request, response, new SecurityException("secret")), "403", "无权访问。");
     }
 
     @Test
@@ -105,11 +106,39 @@ class GlobalExceptionHandlerTest {
         assertEquals(500, response.getStatus());
     }
 
+    @ResponseStatus(code = HttpStatus.CONFLICT, reason = "版本冲突")
+    static class Conflict extends IllegalArgumentException {
+    }
+
+    @ResponseStatus(value = HttpStatus.SERVICE_UNAVAILABLE, reason = "internal")
+    static class Unavailable extends RuntimeException {
+    }
+
+    @Test
+    void annotatedServerErrorHidesInternalReason() {
+        assertFailure(handler.handleException(request, response, new Unavailable()), "503", "服务器内部错误，请稍后重试。");
+        assertEquals(503, response.getStatus());
+    }
+
+    @Test
+    void annotationOverridesSpecificHandlerDefault() throws Exception {
+        MockMvcBuilders.standaloneSetup(new Api()).setControllerAdvice(handler).build()
+                .perform(get("/conflict"))
+                .andExpect(status().isConflict())
+                .andExpect(jsonPath("$.errorCode").value("409"))
+                .andExpect(jsonPath("$.message").value("版本冲突"));
+    }
+
     record Input(int age) {
     }
 
     @RestController
     static class Api {
+        @GetMapping("/conflict")
+        void conflict() {
+            throw new Conflict();
+        }
+
         @PostMapping("/submit")
         void submit(@RequestBody Input input) {
         }

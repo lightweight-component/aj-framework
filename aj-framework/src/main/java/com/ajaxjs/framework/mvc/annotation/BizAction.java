@@ -6,15 +6,16 @@ import java.lang.annotation.RetentionPolicy;
 import java.lang.annotation.Target;
 
 /**
- * 为业务操作添加一段可读的、描述性的文字，用于快速理解这次调用的业务意图或上下文
+ * 为控制器方法指定业务操作名，供请求日志使用。
+ * 统一包装普通成功响应时，非空白的操作名也会用作响应消息。
  */
 @Retention(RetentionPolicy.RUNTIME)
 @Target({ElementType.METHOD})
 public @interface BizAction {
     /**
-     * message 内容，必填
+     * 描述本次调用的业务意图。
      *
-     * @return message 内容
+     * @return 业务操作名，例如“查询用户”
      */
     String value();
 }

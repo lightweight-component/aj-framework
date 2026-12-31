@@ -1,0 +1,61 @@
+package com.ajaxjs.framework.mvc;
+
+import com.ajaxjs.framework.mvc.filter.TraceXFilter;
+import org.junit.jupiter.api.Test;
+import org.springframework.boot.test.context.runner.WebApplicationContextRunner;
+import org.springframework.context.annotation.Configuration;
+import org.springframework.context.annotation.Import;
+import org.springframework.test.web.servlet.setup.MockMvcBuilders;
+import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.RestController;
+import org.springframework.web.servlet.config.annotation.EnableWebMvc;
+import tools.jackson.databind.json.JsonMapper;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.*;
+
+class UnifiedResponseConfigurationTest {
+    @Configuration(proxyBeanMethods = false)
+    @EnableWebMvc
+    @Import({Api.class, UnifiedResponseAdvice.class, GlobalExceptionHandler.class})
+    static class Config {}
+
+    @RestController
+    static class Api {
+        @GetMapping("/value")
+        int value() { return 42; }
+
+        @GetMapping("/failure")
+        int failure() { throw new IllegalArgumentException(); }
+    }
+
+    private final WebApplicationContextRunner context = new WebApplicationContextRunner()
+            .withUserConfiguration(Config.class)
+            .withBean(JsonMapper.class, () -> JsonMapper.builder().build());
+
+    @Test
+    void enabledByDefault() {
+        context.run(ctx -> assertThat(ctx).hasSingleBean(UnifiedResponseAdvice.class));
+    }
+
+    @Test
+    void explicitlyEnabledWrapsResult() {
+        context.withPropertyValues("aj.unified-response.enabled=true").run(ctx ->
+                MockMvcBuilders.webAppContextSetup(ctx).build().perform(get("/value"))
+                        .andExpect(jsonPath("$.data").value(42)));
+    }
+
+    @Test
+    void disabledKeepsRawResultAndExceptionHandling() {
+        context.withPropertyValues("aj.unified-response.enabled=false").run(ctx -> {
+            assertThat(ctx).doesNotHaveBean(UnifiedResponseAdvice.class);
+            var mvc = MockMvcBuilders.webAppContextSetup(ctx).addFilters(new TraceXFilter(false)).build();
+            mvc.perform(get("/value")).andExpect(content().string("42"));
+            mvc.perform(get("/failure").header("x-trace", "error-trace"))
+                    .andExpect(status().isBadRequest())
+                    .andExpect(jsonPath("$.errorCode").value("400"))
+                    .andExpect(jsonPath("$.traceId").value("error-trace"));
+        });
+    }
+}

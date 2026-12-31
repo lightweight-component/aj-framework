@@ -100,7 +100,7 @@ public class DataBaseConnection implements HandlerInterceptor {
                     // 全局异常处理器处理过后，Spring 传进来的 ex 往往为 null；
                     // 此时才从 ThreadLocal 取。
                     Throwable actualEx = ex != null ? ex : GlobalExceptionHandler.EXCEPTION_HOLDER.get();
-                    log.warn("Global Exception-------------------" + actualEx, actualEx);
+                    log.warn("Global Exception-------------------{}", actualEx, actualEx);
 
                     doTransaction(actualEx);
                 }
