@@ -2,91 +2,82 @@ package com.ajaxjs.framework.mvc;
 
 import com.ajaxjs.framework.model.BusinessException;
 import com.ajaxjs.framework.mvc.filter.RequestLogger;
-import com.ajaxjs.util.CommonConstant;
-import com.ajaxjs.util.JsonUtil;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.http.HttpStatus;
-import org.springframework.http.MediaType;
+import org.springframework.http.converter.HttpMessageNotReadableException;
 import org.springframework.util.StringUtils;
-import org.springframework.web.servlet.HandlerExceptionResolver;
-import org.springframework.web.servlet.ModelAndView;
+import org.springframework.validation.ObjectError;
+import org.springframework.web.ErrorResponse;
+import org.springframework.web.bind.MethodArgumentNotValidException;
+import org.springframework.web.bind.annotation.ExceptionHandler;
+import org.springframework.web.bind.annotation.ResponseStatus;
+import org.springframework.web.bind.annotation.RestControllerAdvice;
+import org.springframework.web.method.annotation.MethodArgumentTypeMismatchException;
 
-import java.io.IOException;
+import java.util.stream.Collectors;
 
 /**
  * 统一异常处理
  */
 @Slf4j
-//@Component
-public class GlobalExceptionHandler implements HandlerExceptionResolver {
-    /**
-     * Let other knows there is an exception.
-     */
-    public static final ThreadLocal<Throwable> EXCEPTION_HOLDER = new ThreadLocal<>();
+@RestControllerAdvice
+public class GlobalExceptionHandler {
+    @ExceptionHandler(MethodArgumentNotValidException.class)
+    @ResponseStatus(HttpStatus.BAD_REQUEST)
+    public ResponseResultWrapper<Void> handleValidation(HttpServletRequest request, MethodArgumentNotValidException error) {
+        String message = error.getBindingResult().getAllErrors().stream()
+                .map(ObjectError::getDefaultMessage)
+                .filter(StringUtils::hasText)
+                .distinct()
+                .collect(Collectors.joining("；"));
 
-    @Override
-    public ModelAndView resolveException(HttpServletRequest request, HttpServletResponse resp, Object handler, Exception ex) {
-        log.warn("ERROR>>", ex);
-
-        Throwable _ex = ex.getCause() != null ? ex.getCause() : ex;
-        String msg = _ex.getMessage();
-
-        if (msg == null)
-            msg = _ex.toString();
-
-        EXCEPTION_HOLDER.set(_ex);
-
-        String errorCode;
-
-        if (_ex instanceof BusinessException) {
-            BusinessException b = (BusinessException) _ex;
-            errorCode = StringUtils.hasText(b.getErrCode()) ? b.getErrCode() : "500";
-            resp.setStatus(HttpStatus.INTERNAL_SERVER_ERROR.value());
-//        }
-//        else if (_ex instanceof ICustomException) {
-//            int errCode = ((ICustomException) _ex).getErrCode();
-//            errorCode = String.valueOf(errCode);
-//            resp.setStatus(errCode);
-        } else if (_ex instanceof IllegalArgumentException) {// 客户端请求参数错误
-            errorCode = "400";
-            resp.setStatus(HttpStatus.BAD_REQUEST.value());
-        } else if (_ex instanceof SecurityException || _ex instanceof IllegalAccessError || _ex instanceof IllegalAccessException) {// 设置状态码
-            errorCode = "403";
-            resp.setStatus(HttpStatus.FORBIDDEN.value());
-        } else {
-            errorCode = "500";
-            resp.setStatus(HttpStatus.INTERNAL_SERVER_ERROR.value());
-        }
-
-        ResponseResultWrapper<Void> resultWrapper = ResponseResultWrapper.fail(errorCode, javaValue2jsonValue(msg));
-        resp.setCharacterEncoding(CommonConstant.UTF8); // 避免乱码
-        resp.setHeader("Cache-Control", "no-cache, must-revalidate");
-        resp.setContentType(MediaType.APPLICATION_JSON_VALUE); // 设置 ContentType
-
-        try {
-            resp.getWriter().write(JsonUtil.toJson(resultWrapper));
-        } catch (IOException e) {
-            log.warn("ERROR>>", e);
-        }
-
-        ModelAndView mav = new ModelAndView();
-        mav.setViewName("error"); // 确保视图名有效
-        mav.addObject("errorMessage", ex.getMessage());
-
-        RequestLogger.saveResult(request, resultWrapper);
-
-        return mav;
+        return failure(request, error, "400", StringUtils.hasText(message) ? message : "请求字段校验失败。");
     }
 
-    /**
-     * 转义注释和缩进
-     *
-     * @param str JSON 字符串
-     * @return 转换后的字符串
-     */
-    private static String javaValue2jsonValue(String str) {
-        return str.replaceAll("\"", "\\\\\"").replaceAll("\t", "\\\\\t");
+    @ExceptionHandler(BusinessException.class)
+    @ResponseStatus(HttpStatus.BAD_REQUEST)
+    public ResponseResultWrapper<Void> handleBusiness(HttpServletRequest request, BusinessException error) {
+        String code = StringUtils.hasText(error.getErrCode()) ? error.getErrCode() : "400";
+        return failure(request, error, code, StringUtils.hasText(error.getMessage()) ? error.getMessage() : "业务处理失败。");
+    }
+
+    @ExceptionHandler({IllegalArgumentException.class, MethodArgumentTypeMismatchException.class, HttpMessageNotReadableException.class})
+    @ResponseStatus(HttpStatus.BAD_REQUEST)
+    public ResponseResultWrapper<Void> handleBadRequest(HttpServletRequest request, Exception error) {
+        return failure(request, error, "400", "请求参数错误。");
+    }
+
+    @ExceptionHandler(SecurityException.class)
+    @ResponseStatus(HttpStatus.FORBIDDEN)
+    public ResponseResultWrapper<Void> handleForbidden(HttpServletRequest request, SecurityException error) {
+        return failure(request, error, "403", "无权访问。");
+    }
+
+    @ExceptionHandler(Exception.class)
+    public ResponseResultWrapper<Void> handleException(HttpServletRequest request, HttpServletResponse response, Exception error) {
+        int status = HttpStatus.INTERNAL_SERVER_ERROR.value();
+
+        // 保留 MVC 的状态码以及 Allow、Accept 等协议响应头。
+        if (error instanceof ErrorResponse mvcError) {
+            status = mvcError.getStatusCode().value();
+            mvcError.getHeaders().forEach((name, values) -> values.forEach(value -> response.addHeader(name, value)));
+        }
+
+        response.setStatus(status);
+
+        if (status >= 500) {
+            log.error("系统异常，请求地址：{}", request.getRequestURI(), error);
+            return failure(request, error, String.valueOf(status), "服务器内部错误，请稍后重试。");
+        }
+
+        return failure(request, error, String.valueOf(status), "请求处理失败。");
+    }
+
+    private static ResponseResultWrapper<Void> failure(HttpServletRequest request, Exception error, String code, String message) {
+        RequestLogger.saveException(request, error);
+
+        return ResponseResultWrapper.fail(code, message);
     }
 }

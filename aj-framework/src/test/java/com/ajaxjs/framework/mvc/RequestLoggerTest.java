@@ -3,6 +3,7 @@ package com.ajaxjs.framework.mvc;
 import ch.qos.logback.classic.Logger;
 import ch.qos.logback.classic.spi.ILoggingEvent;
 import ch.qos.logback.core.read.ListAppender;
+import com.ajaxjs.framework.model.BusinessException;
 import com.ajaxjs.framework.mvc.annotation.BizAction;
 import com.ajaxjs.framework.mvc.filter.RequestLogger;
 import com.ajaxjs.framework.mvc.filter.TraceXFilter;
@@ -25,15 +26,15 @@ import java.util.Map;
 import java.util.concurrent.Callable;
 
 import static org.junit.jupiter.api.Assertions.*;
-import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.asyncDispatch;
-import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.*;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.*;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.request;
 
 class RequestLoggerTest {
     private final Logger logger = (Logger) LoggerFactory.getLogger(RequestLogger.class);
     private final ListAppender<ILoggingEvent> events = new ListAppender<>();
     private final MockMvc mvc = MockMvcBuilders.standaloneSetup(new UnifiedResponseAdviceTest.Api(), new LogApi())
-            .setControllerAdvice(new UnifiedResponseAdvice(JsonMapper.builder().build()), new GlobalControllerExceptionHandler())
+            .setControllerAdvice(new UnifiedResponseAdvice(JsonMapper.builder().build()), new GlobalExceptionHandler())
             .addFilters(new TraceXFilter()).addInterceptors(new RequestLogger()).build();
 
     @RestController
@@ -50,11 +51,40 @@ class RequestLoggerTest {
 
         @BizAction("异步查询")
         @GetMapping("/async")
-        Callable<Integer> async() { return () -> 18; }
+        Callable<Integer> async() {
+            return () -> 18;
+        }
 
         @BizAction("测试异常")
         @GetMapping("/failure")
-        String fail() { throw new IllegalArgumentException("bad input"); }
+        String fail() {
+            throw new IllegalArgumentException("bad input");
+        }
+
+        @GetMapping("/business")
+        String business() {
+            BusinessException error = new BusinessException("用户名已存在");
+            error.setErrCode("USER_EXISTS");
+            error.initCause(new IllegalStateException("SQL details"));
+            throw error;
+        }
+
+        @GetMapping("/system")
+        String system() {
+            throw new IllegalStateException("SQL details");
+        }
+
+        @GetMapping("/default-business")
+        String defaultBusiness() {
+            throw new BusinessException("业务失败");
+        }
+
+        @GetMapping("/async-failure")
+        Callable<Integer> asyncFailure() {
+            return () -> {
+                throw new SecurityException("internal");
+            };
+        }
     }
 
     @BeforeEach
@@ -69,7 +99,6 @@ class RequestLoggerTest {
         logger.detachAppender(events);
         events.stop();
         MDC.clear();
-        GlobalExceptionHandler.EXCEPTION_HOLDER.remove();
     }
 
     private String completion() {
@@ -78,7 +107,6 @@ class RequestLoggerTest {
         assertTrue(message.contains("Request Completion"), message);
         assertTrue(message.contains("Execution Time") && message.contains("ms"), message);
         assertEquals(Map.of("caller", "outer"), MDC.getCopyOfContextMap());
-        assertNull(GlobalExceptionHandler.EXCEPTION_HOLDER.get());
         return message;
     }
 
@@ -95,11 +123,15 @@ class RequestLoggerTest {
     @Test
     void recordsHandledExceptionBeforeCleanup() throws Exception {
         mvc.perform(get("/failure").header("x-trace", "error-trace"))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.errorCode").value("400"))
+                .andExpect(jsonPath("$.message").value("请求参数错误。"))
                 .andExpect(jsonPath("$.traceId").value("error-trace"))
+                .andExpect(result -> assertNull(result.getRequest().getAttribute(RequestLogger.EXCEPTION_ATTRIBUTE)))
                 .andExpect(jsonPath("$.status").value(0));
         String message = completion();
         assertTrue(message.contains("测试异常") && message.contains("IllegalArgumentException")
-                && message.contains("bad input"), message);
+                && message.contains("请求参数错误。"), message);
     }
 
     @Test
@@ -133,15 +165,74 @@ class RequestLoggerTest {
     }
 
     @Test
-    void directExceptionResolverWritesTraceWithoutAdvice() throws Exception {
-        var req = new MockHttpServletRequest("GET", "/error");
-        req.addHeader("x-trace", "resolver-id");
-        var resp = new MockHttpServletResponse();
-        new TraceXFilter().doFilter(req, resp, (request, response) ->
-                new GlobalExceptionHandler().resolveException(req, resp, null, new IllegalArgumentException("invalid")));
-        assertEquals(400, resp.getStatus());
-        var json = JsonMapper.builder().build().readTree(resp.getContentAsByteArray());
-        assertEquals("resolver-id", json.get("traceId").asString());
+    void reusedThreadDoesNotCarryFailureIntoNextRequest() throws Exception {
+        // 两次同步派发共用当前线程，中间不清理 MDC 或执行测试的 teardown。
+        mvc.perform(get("/failure").header("x-trace", "first-trace"))
+                .andExpect(status().isBadRequest());
+        String first = completion();
+        assertTrue(first.contains("IllegalArgumentException") && first.contains("first-trace"), first);
+        events.list.clear();
+
+        mvc.perform(get("/age"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.status").value(1))
+                .andExpect(jsonPath("$.traceId").isNotEmpty());
+        String second = completion();
+        assertFalse(second.contains("Exception:") || second.contains("first-trace")
+                || second.contains("测试异常") || second.contains("请求参数错误"), second);
+    }
+
+    @Test
+    void silentFailureDoesNotLeakEvenWithoutTraceFilter() throws Exception {
+        MockMvc withoutFilter = MockMvcBuilders.standaloneSetup(new LogApi())
+                .setControllerAdvice(new GlobalExceptionHandler())
+                .addInterceptors(new RequestLogger()).build();
+
+        withoutFilter.perform(get("/default-business").param("silent_log", "true"))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.errorCode").value("400"))
+                .andExpect(result -> assertNull(result.getRequest().getAttribute(RequestLogger.EXCEPTION_ATTRIBUTE)));
+        assertTrue(events.list.isEmpty());
+
+        withoutFilter.perform(get("/manual-wrapper")).andExpect(status().isOk());
+        String second = completion();
+        assertFalse(second.contains("Exception:"), second);
+    }
+
+    @Test
+    void preservesBusinessErrorWithCause() throws Exception {
+        mvc.perform(get("/business"))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.errorCode").value("USER_EXISTS"))
+                .andExpect(jsonPath("$.message").value("用户名已存在"));
+        assertTrue(completion().contains("BusinessException"));
+    }
+
+    @Test
+    void hidesSystemErrorDetails() throws Exception {
+        mvc.perform(get("/system"))
+                .andExpect(status().isInternalServerError())
+                .andExpect(jsonPath("$.errorCode").value("500"))
+                .andExpect(jsonPath("$.message").value("服务器内部错误，请稍后重试。"));
+        assertTrue(completion().contains("IllegalStateException"));
+    }
+
+    @Test
+    void keepsMvcStatusAndHeaders() throws Exception {
+        mvc.perform(post("/failure"))
+                .andExpect(status().isMethodNotAllowed())
+                .andExpect(header().string("Allow", "GET"))
+                .andExpect(jsonPath("$.errorCode").value("405"));
+    }
+
+    @Test
+    void recordsFailureOnAsyncDispatch() throws Exception {
+        var pending = mvc.perform(get("/async-failure")).andExpect(request().asyncStarted()).andReturn();
+        mvc.perform(asyncDispatch(pending))
+                .andExpect(status().isForbidden())
+                .andExpect(jsonPath("$.errorCode").value("403"))
+                .andExpect(result -> assertNull(result.getRequest().getAttribute(RequestLogger.EXCEPTION_ATTRIBUTE)));
+        assertTrue(completion().contains("SecurityException"));
     }
 
     @Test
@@ -156,11 +247,8 @@ class RequestLoggerTest {
         assertThrows(IOException.class, () -> new TraceXFilter().doFilter(new MockHttpServletRequest("GET", "/"),
                 new MockHttpServletResponse(), (req, resp) -> {
                     assertNotNull(MDC.get(Trace.TRACE_KEY));
-                    IOException error = new IOException();
-                    GlobalExceptionHandler.EXCEPTION_HOLDER.set(error);
-                    throw error;
+                    throw new IOException();
                 }));
         assertNull(MDC.get(Trace.TRACE_KEY));
-        assertNull(GlobalExceptionHandler.EXCEPTION_HOLDER.get());
     }
 }

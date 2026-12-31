@@ -54,9 +54,9 @@ public class UnifiedResponseAdvice implements ResponseBodyAdvice<Object> {
             return null;
 
         if (body instanceof ResponseResultWrapper<?> wrapped) {
-            // 手动构造或在无 MDC 的异步线程中创建的响应，写出前补齐链路标识。
-            wrapped.fillTraceIdIfAbsent();
+            wrapped.fillTraceIdIfAbsent(); // 手动构造或在无 MDC 的异步线程中创建的响应，写出前补齐链路标识。
             saveResult(request, wrapped);
+
             return body;
         }
 

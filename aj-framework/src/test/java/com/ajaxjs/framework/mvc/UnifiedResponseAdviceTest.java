@@ -6,10 +6,15 @@ import jakarta.servlet.http.HttpServletResponse;
 import org.junit.jupiter.api.Test;
 import org.springframework.core.io.ByteArrayResource;
 import org.springframework.core.io.Resource;
-import org.springframework.http.*;
+import org.springframework.http.HttpStatus;
+import org.springframework.http.MediaType;
+import org.springframework.http.ResponseEntity;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.setup.MockMvcBuilders;
-import org.springframework.web.bind.annotation.*;
+import org.springframework.web.bind.annotation.DeleteMapping;
+import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.ResponseStatus;
+import org.springframework.web.bind.annotation.RestController;
 import tools.jackson.databind.json.JsonMapper;
 
 import java.io.IOException;
@@ -23,42 +28,62 @@ class UnifiedResponseAdviceTest {
             .setControllerAdvice(new UnifiedResponseAdvice(JsonMapper.builder().build()))
             .build();
 
-    record Person(String name) {}
+    record Person(String name) {
+    }
 
     @RestController
     static class Api {
         @GetMapping("/age")
-        int age() { return 18; }
+        int age() {
+            return 18;
+        }
 
         @BizAction("查询用户")
         @GetMapping("/person")
-        Person person() { return new Person("张三"); }
+        Person person() {
+            return new Person("张三");
+        }
 
         @GetMapping("/list")
-        List<Person> list() { return List.of(person()); }
+        List<Person> list() {
+            return List.of(person());
+        }
 
         @BizAction(" ")
         @GetMapping("/name")
-        String name() { return "张\"三"; }
+        String name() {
+            return "张\"三";
+        }
 
         @GetMapping("/null")
-        Person missing() { return null; }
+        Person missing() {
+            return null;
+        }
 
         @GetMapping("/null-string")
-        String missingName() { return null; }
+        String missingName() {
+            return null;
+        }
 
         @DeleteMapping("/delete")
-        void deletePerson() {}
+        void deletePerson() {
+        }
 
         @GetMapping("/wrapped")
-        Object wrapped() { return ResponseResultWrapper.fail("400", "错误"); }
+        Object wrapped() {
+            return ResponseResultWrapper.fail("400", "错误");
+        }
 
         @PureOutput
         @GetMapping("/pure")
-        String pure() { return "OK"; }
+        String pure() {
+            return "OK";
+        }
 
         @GetMapping(value = "/text", produces = MediaType.TEXT_PLAIN_VALUE)
-        String text() { return "plain"; }
+        String text() {
+            return "plain";
+        }
 
         @GetMapping("/attachment")
         String attachment(HttpServletResponse response) {
@@ -68,7 +93,9 @@ class UnifiedResponseAdviceTest {
 
         @ResponseStatus(HttpStatus.NOT_MODIFIED)
         @GetMapping("/cached")
-        String cached() { return "cached"; }
+        String cached() {
+            return "cached";
+        }
 
         @GetMapping("/entity")
         ResponseEntity<Person> entity() {
@@ -76,14 +103,19 @@ class UnifiedResponseAdviceTest {
         }
 
         @GetMapping("/bytes")
-        byte[] bytes() { return new byte[]{0, 1, -1}; }
+        byte[] bytes() {
+            return new byte[]{0, 1, -1};
+        }
 
         @GetMapping("/file")
-        Resource file() { return new ByteArrayResource(bytes()); }
+        Resource file() {
+            return new ByteArrayResource(bytes());
+        }
 
         @ResponseStatus(HttpStatus.NO_CONTENT)
         @GetMapping("/empty")
-        void empty() {}
+        void empty() {
+        }
 
         @GetMapping("/manual")
         void manual(HttpServletResponse response) throws IOException {
@@ -95,7 +127,9 @@ class UnifiedResponseAdviceTest {
     @RestController
     static class RawApi {
         @GetMapping("/raw")
-        Person raw() { return new Person("张三"); }
+        Person raw() {
+            return new Person("张三");
+        }
     }
 
     @Test

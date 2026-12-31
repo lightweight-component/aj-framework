@@ -1,9 +1,10 @@
 package com.ajaxjs.framework.mvc.filter;
 
-import com.ajaxjs.framework.mvc.GlobalExceptionHandler;
 import com.ajaxjs.util.CommonConstant;
 import com.ajaxjs.util.ObjectHelper;
 import com.ajaxjs.util.RandomTools;
+import com.ajaxjs.util.httpremote.model.HttpConstant;
+import com.ajaxjs.util.httpremote.model.HttpMethod;
 import com.ajaxjs.util.log.Trace;
 import jakarta.servlet.*;
 import jakarta.servlet.annotation.WebFilter;
@@ -24,34 +25,25 @@ import java.nio.charset.StandardCharsets;
 import java.util.Map;
 
 /**
- * 管理请求线程的 MDC 和异常上下文，按需缓存请求体。
+ * 管理请求线程的 MDC，按需缓存请求体。
  */
-@WebFilter("/**")
-@Component
 @Slf4j
+@Component
+@WebFilter("/**")
 @Order(Ordered.HIGHEST_PRECEDENCE + 1)  // 比最高优先级稍低，避免冲突
 public class TraceXFilter implements Filter {
     private final static String X_TRACE = "x-trace";
+
     private static final String TRACE_ATTRIBUTE = TraceXFilter.class.getName() + ".traceId";
-
-    private final static String CONTENT_TYPE_JSON = "application/json";
-
-    private final static String CONTENT_TYPE_FORM = "application/x-www-form-urlencoded";
-
-    private final static String GET = "GET";
-
-    private final static String POST = "POST";
-
-    private final static String OPTIONS = "OPTIONS";
 
     @Override
     public void doFilter(ServletRequest request, ServletResponse response, FilterChain chain) throws IOException, ServletException {
         HttpServletRequest req = (HttpServletRequest) request;
         Map<String, String> previous = MDC.getCopyOfContextMap();
+
         try {
             filterRequest(req, response, chain);
         } finally {
-            GlobalExceptionHandler.EXCEPTION_HOLDER.remove();
             if (previous == null)
                 MDC.clear();
             else
@@ -59,34 +51,39 @@ public class TraceXFilter implements Filter {
         }
     }
 
-    private void filterRequest(HttpServletRequest req, ServletResponse response, FilterChain chain)
-            throws IOException, ServletException {
+    private void filterRequest(HttpServletRequest req, ServletResponse response, FilterChain chain) throws IOException, ServletException {
         String method = req.getMethod();
 
-        if (OPTIONS.equalsIgnoreCase(method)) {// 跳过预检请求（OPTIONS）
+        if (HttpMethod.OPTIONS.toString().equalsIgnoreCase(method)) {// 跳过预检请求（OPTIONS）
             chain.doFilter(req, response);
+
             return;
         }
 
         String traceId = (String) req.getAttribute(TRACE_ATTRIBUTE);
+
         if (traceId == null) {
             traceId = req.getHeader(X_TRACE);
+
             if (!StringUtils.hasText(traceId))
                 traceId = RandomTools.uuidV7();
+
             req.setAttribute(TRACE_ATTRIBUTE, traceId);
         }
+
         MDC.put(Trace.TRACE_KEY, traceId);
         String contentType = req.getContentType();
+        String get = HttpMethod.GET.toString();
 
-        if (req.getDispatcherType() == DispatcherType.REQUEST && !GET.equals(method) && ObjectHelper.hasText(contentType)) {
+        if (req.getDispatcherType() == DispatcherType.REQUEST && !get.equalsIgnoreCase(method) && ObjectHelper.hasText(contentType)) {
             HttpServletRequestWrapper wrappedRequest = null;
 
-            if (POST.equals(method) && contentType.contains(CONTENT_TYPE_FORM)) {
+            if (HttpMethod.POST.toString().equals(method) && contentType.contains(HttpConstant.CONTENT_TYPE_FORM)) {
                 wrappedRequest = new ContentCachingRequestWrapper(req, 0);
                 /* Manually trigger stream */
 //            wrappedRequest.getParameterNames();
 //            System.out.println("Request Body: " + getStreamBodyAsStr(wrappedRequest));
-            } else if (contentType.contains(CONTENT_TYPE_FORM) || contentType.contains(CONTENT_TYPE_JSON))
+            } else if (contentType.contains(HttpConstant.CONTENT_TYPE_FORM) || contentType.contains(HttpConstant.CONTENT_TYPE_JSON))
                 wrappedRequest = new BufferedRequestWrapper(req);
 
             chain.doFilter(wrappedRequest == null ? req : wrappedRequest, response);

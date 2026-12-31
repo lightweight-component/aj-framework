@@ -24,6 +24,6 @@ public class BusinessException extends RuntimeException {
      */
     public BusinessException(String msg) {
         super(msg);
-        this.errCode = "500";
+        this.errCode = "400";
     }
 }
