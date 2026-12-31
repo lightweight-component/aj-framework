@@ -2,6 +2,7 @@ package com.ajaxjs.framework.spring;
 
 import com.ajaxjs.framework.i18n.Inter18n;
 import com.ajaxjs.framework.mvc.GlobalExceptionHandler;
+import com.ajaxjs.framework.mvc.ResponseLogAdvice;
 import com.ajaxjs.framework.mvc.UnifiedResponseAdvice;
 import com.ajaxjs.framework.mvc.filter.RequestLogger;
 import com.ajaxjs.framework.mvc.filter.TraceXFilter;
@@ -75,6 +76,7 @@ public class AjConfiguration {
     }
 
     @Configuration(proxyBeanMethods = false)
+    @Import(ResponseLogAdvice.class)
     @ConditionalOnProperty(prefix = "aj.request-log", name = "enabled", havingValue = "true")
     static class RequestLogConfiguration {
         @Bean

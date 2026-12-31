@@ -1,6 +1,5 @@
 package com.ajaxjs.framework.mvc.filter;
 
-import com.ajaxjs.framework.mvc.ResponseResultWrapper;
 import com.ajaxjs.framework.mvc.annotation.BizAction;
 import com.ajaxjs.framework.spring.DiContextUtil;
 import com.ajaxjs.util.CommonConstant;
@@ -178,7 +177,7 @@ public class RequestLogger implements HandlerInterceptor {
      * @param request 当前请求
      * @param result  即将由消息转换器写出的响应
      */
-    public static void saveResult(HttpServletRequest request, ResponseResultWrapper<?> result) {
+    public static void saveResult(HttpServletRequest request, Object result) {
         if (request.getAttribute(START_TIME_ATTRIBUTE) != null)
             request.setAttribute(RESPONSE_RESULT_ATTRIBUTE, result);
     }

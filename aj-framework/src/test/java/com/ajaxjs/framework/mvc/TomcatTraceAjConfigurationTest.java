@@ -63,6 +63,7 @@ class TomcatTraceAjConfigurationTest {
     @Test
     void defaultMvcAsyncRequestHasTraceWithoutLoggingOrCaching(ServletWebServerApplicationContext context) throws Exception {
         assertTrue(context.getBeansOfType(RequestLogger.class).isEmpty());
+        assertTrue(context.getBeansOfType(ResponseLogAdvice.class).isEmpty());
         assertTrue(context.getBeansOfType(UnifiedResponseAdvice.class).isEmpty());
         assertTrue(context.getBeansOfType(GlobalExceptionHandler.class).isEmpty());
         assertEquals(1, context.getBeansOfType(TraceXFilter.class).size());

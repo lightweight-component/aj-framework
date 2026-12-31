@@ -1,5 +1,6 @@
 package com.ajaxjs.framework.mvc;
 
+import com.ajaxjs.framework.mvc.filter.RequestLogger;
 import com.ajaxjs.framework.mvc.filter.TraceXFilter;
 import org.junit.jupiter.api.Test;
 import org.springframework.boot.test.context.runner.WebApplicationContextRunner;
@@ -18,7 +19,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 class UnifiedResponseConfigurationTest {
     @Configuration(proxyBeanMethods = false)
     @EnableWebMvc
-    @Import({Api.class, UnifiedResponseAdvice.class, GlobalExceptionHandler.class})
+    @Import({Api.class, UnifiedResponseAdvice.class, GlobalExceptionHandler.class, ResponseLogAdvice.class})
     static class Config {}
 
     @RestController
@@ -46,9 +47,10 @@ class UnifiedResponseConfigurationTest {
     @Test
     void explicitlyEnabledWrapsResult() {
         context.withPropertyValues("aj.unified-response.enabled=true", "aj.global-exception-handler.enabled=false").run(ctx -> {
-            assertThat(ctx).doesNotHaveBean(GlobalExceptionHandler.class);
-            MockMvcBuilders.webAppContextSetup(ctx).build().perform(get("/value"))
-                    .andExpect(jsonPath("$.data").value(42));
+            assertThat(ctx).doesNotHaveBean(GlobalExceptionHandler.class).doesNotHaveBean(ResponseLogAdvice.class);
+            MockMvcBuilders.webAppContextSetup(ctx).build().perform(get("/value").requestAttr(RequestLogger.START_TIME_ATTRIBUTE, 1L))
+                    .andExpect(jsonPath("$.data").value(42))
+                    .andExpect(result -> assertThat(result.getRequest().getAttribute(RequestLogger.RESPONSE_RESULT_ATTRIBUTE)).isNull());
         });
     }
 

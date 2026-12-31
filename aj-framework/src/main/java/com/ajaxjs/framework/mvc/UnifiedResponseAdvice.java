@@ -2,13 +2,13 @@ package com.ajaxjs.framework.mvc;
 
 import com.ajaxjs.framework.mvc.annotation.BizAction;
 import com.ajaxjs.framework.mvc.annotation.PureOutput;
-import com.ajaxjs.framework.mvc.filter.RequestLogger;
 import com.ajaxjs.util.log.Trace;
 import lombok.RequiredArgsConstructor;
 import org.slf4j.MDC;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.core.MethodParameter;
 import org.springframework.core.annotation.AnnotatedElementUtils;
+import org.springframework.core.annotation.Order;
 import org.springframework.core.io.Resource;
 import org.springframework.core.io.support.ResourceRegion;
 import org.springframework.http.*;
@@ -30,9 +30,10 @@ import tools.jackson.databind.json.JsonMapper;
  * <p>通过 {@link PureOutput} 标记的接口、显式返回的 {@link HttpEntity} 及资源下载保留原有输出。
  */
 @RestControllerAdvice
+@Order(0)
 @ConditionalOnProperty(prefix = "aj.unified-response", name = "enabled", havingValue = "true")
 @RequiredArgsConstructor
-    public class UnifiedResponseAdvice implements ResponseBodyAdvice<Object> {
+public class UnifiedResponseAdvice implements ResponseBodyAdvice<Object> {
     /**
      * MVC 已选定字符串转换器时，用于将包装对象序列化为 JSON 文本。
      */
@@ -96,12 +97,8 @@ import tools.jackson.databind.json.JsonMapper;
                 return null;
         }
 
-        // 有正文的错误响应也需要补齐 TraceId 并记录结果。
-        if (body instanceof ResponseResultWrapper<?> wrapped) {
-            var result = wrapped.withRequestTraceId(MDC.get(Trace.TRACE_KEY));
-            saveResult(request, result);
-            return result;
-        }
+        if (body instanceof ResponseResultWrapper<?> wrapped)
+            return wrapped.withRequestTraceId(MDC.get(Trace.TRACE_KEY));
 
         if (status >= 300 || status == HttpStatus.PARTIAL_CONTENT.value())
             return body;
@@ -132,8 +129,6 @@ import tools.jackson.databind.json.JsonMapper;
         ResponseResultWrapper<?> result = action != null && StringUtils.hasText(action.value())
                 ? ResponseResultWrapper.success(body, action.value()) : ResponseResultWrapper.success(body);
 
-        saveResult(request, result);
-
         // MVC 已选定字符串转换器，只能交给它序列化后的 JSON 文本。
         if (stringConverter) {
             response.getHeaders().setContentType(json ? contentType : MediaType.APPLICATION_JSON);
@@ -144,14 +139,4 @@ import tools.jackson.databind.json.JsonMapper;
         return result;
     }
 
-    /**
-     * 将 Servlet 请求的结果交给 {@link RequestLogger}，供完成日志使用。
-     *
-     * @param request 当前请求
-     * @param result  将要写出的包装对象
-     */
-    private static void saveResult(ServerHttpRequest request, ResponseResultWrapper<?> result) {
-        if (request instanceof ServletServerHttpRequest servlet)
-            RequestLogger.saveResult(servlet.getServletRequest(), result);
-    }
 }

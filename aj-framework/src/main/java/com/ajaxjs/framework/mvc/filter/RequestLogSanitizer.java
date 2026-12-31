@@ -123,12 +123,33 @@ final class RequestLogSanitizer {
         // 先写入有上限的私有缓冲区，避免大集合完整序列化或直接修改业务 JsonNode。
         ResultBuffer buffer = new ResultBuffer();
         try {
-            MAPPER.writeValue(buffer, result);
-            return sanitizedJson(MAPPER.readTree(buffer.toByteArray()), MAX_RESULT_BYTES);
+            JsonNode json;
+            if (result instanceof String text && looksLikeJson(text)) {
+                // 字符串转换器收到的可能已经是 JSON。直接解析，避免重复引用和转义。
+                if (text.length() > ResultBuffer.MAX_BUFFER_BYTES || text.getBytes(UTF_8).length > ResultBuffer.MAX_BUFFER_BYTES)
+                    return "[响应过大，已省略]";
+                json = MAPPER.readTree(text);
+            } else {
+                MAPPER.writeValue(buffer, result);
+                json = MAPPER.readTree(buffer.toByteArray());
+            }
+
+            // 控制器原本返回 JSON 字符串时，统一包装后的 data 仍然是字符串。
+            JsonNode data = json.path("data");
+            if (json instanceof ObjectNode object && data.isString() && looksLikeJson(data.asString()))
+                object.set("data", MAPPER.readTree(data.asString()));
+
+            return sanitizedJson(json, MAX_RESULT_BYTES);
         } catch (RuntimeException failed) {
             // 不打印异常消息或原始值，防止序列化失败时泄露敏感内容。
             return buffer.overflow ? "[响应过大，已省略]" : "[响应无法序列化，已省略]";
         }
+    }
+
+    /** 兼容以 text/plain 返回的 JSON 对象和数组。 */
+    private static boolean looksLikeJson(String text) {
+        String trimmed = text.stripLeading();
+        return trimmed.startsWith("{") || trimmed.startsWith("[");
     }
 
     /**

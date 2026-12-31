@@ -178,6 +178,7 @@ class TomcatRequestBodyTest {
         String completion = completions.poll(5, TimeUnit.SECONDS);
         assertNotNull(completion);
         assertTrue(completion.contains("Response Result"));
+        assertTrue(completion.contains("\"data\":{"), completion);
         return events.remove() + completion;
     }
 

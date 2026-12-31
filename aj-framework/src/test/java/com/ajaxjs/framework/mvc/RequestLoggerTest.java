@@ -34,7 +34,7 @@ class RequestLoggerTest {
     private final Logger logger = (Logger) LoggerFactory.getLogger(RequestLogger.class);
     private final ListAppender<ILoggingEvent> events = new ListAppender<>();
     private final MockMvc mvc = MockMvcBuilders.standaloneSetup(new UnifiedResponseAdviceTest.Api(), new LogApi())
-            .setControllerAdvice(new UnifiedResponseAdvice(JsonMapper.builder().build()), new GlobalExceptionHandler())
+            .setControllerAdvice(new ResponseLogAdvice(), new UnifiedResponseAdvice(JsonMapper.builder().build()), new GlobalExceptionHandler())
             .addFilters(new TraceXFilter()).addInterceptors(new RequestLogger()).build();
 
     @RestController
@@ -118,6 +118,17 @@ class RequestLoggerTest {
                 .andExpect(result -> assertNull(result.getRequest().getAttribute(RequestLogger.RESPONSE_RESULT_ATTRIBUTE)));
         String message = completion();
         assertTrue(message.contains("test-trace") && message.contains("操作成功"), message);
+        assertTrue(message.contains("\"data\":\"张\\\"三\""), message);
+    }
+
+    @Test
+    void logsResultsThatBypassWrapping() throws Exception {
+        mvc.perform(get("/pure")).andExpect(content().string("OK"));
+        assertTrue(completion().contains("Response Result: \"OK\""));
+
+        events.list.clear();
+        mvc.perform(get("/entity")).andExpect(status().isCreated()).andExpect(jsonPath("$.name").value("张三"));
+        assertTrue(completion().contains("Response Result: {\"name\":\"张三\"}"));
     }
 
     @Test
