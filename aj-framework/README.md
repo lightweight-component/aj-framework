@@ -26,17 +26,22 @@ aj:
 日志按字段名脱敏，参数最多记录 4 KiB，请求和响应正文各最多记录 8 KiB。业务收发的数据不受日志截断影响。
 已有手动注册的项目迁移时，请移除重复的过滤器和拦截器注册，并检查同名执行器 Bean。
 
-## 统一响应包装
+## 统一异常处理与响应包装
 
-`aj.unified-response.enabled` 默认开启。要让普通接口直接返回控制器的原始结果，在 `application.yml` 中设置：
+两个开关相互独立，默认均关闭。升级后需要保留原有统一响应格式的项目，请在 `application.yml` 中显式开启两项。
 
 ```yaml
 aj:
+  global-exception-handler:
+    enabled: true
   unified-response:
-    enabled: false
+    enabled: true
 ```
 
-关闭后，`UnifiedResponseAdvice` 不再自动包装、补齐 TraceId 或向请求日志提供响应结果。链路追踪和全局异常处理仍然生效，手动返回的 `ResponseResultWrapper` 保持原样。仅需跳过个别接口时，可保留默认配置并使用 `@PureOutput`。
+- `aj.global-exception-handler.enabled` 启用 `GlobalExceptionHandler`。单独开启时，异常仍返回统一失败响应，普通接口保留原始结果。关闭时由应用或 Spring MVC 处理异常。
+- `aj.unified-response.enabled` 启用 `UnifiedResponseAdvice`，自动包装普通业务结果、补齐 TraceId 并向请求日志提供响应结果。可用 `@PureOutput` 跳过个别接口。
+
+两项都关闭时，链路追踪仍然生效，控制器手动返回的 `ResponseResultWrapper` 保持原样。
 
 ## 启动耗时统计
 

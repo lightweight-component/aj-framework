@@ -35,20 +35,26 @@ class UnifiedResponseConfigurationTest {
             .withBean(JsonMapper.class, () -> JsonMapper.builder().build());
 
     @Test
-    void enabledByDefault() {
-        context.run(ctx -> assertThat(ctx).hasSingleBean(UnifiedResponseAdvice.class));
+    void bothDisabledByDefault() {
+        context.run(ctx -> {
+            assertThat(ctx).doesNotHaveBean(UnifiedResponseAdvice.class).doesNotHaveBean(GlobalExceptionHandler.class);
+            MockMvcBuilders.webAppContextSetup(ctx).build().perform(get("/value"))
+                    .andExpect(content().string("42"));
+        });
     }
 
     @Test
     void explicitlyEnabledWrapsResult() {
-        context.withPropertyValues("aj.unified-response.enabled=true").run(ctx ->
-                MockMvcBuilders.webAppContextSetup(ctx).build().perform(get("/value"))
-                        .andExpect(jsonPath("$.data").value(42)));
+        context.withPropertyValues("aj.unified-response.enabled=true", "aj.global-exception-handler.enabled=false").run(ctx -> {
+            assertThat(ctx).doesNotHaveBean(GlobalExceptionHandler.class);
+            MockMvcBuilders.webAppContextSetup(ctx).build().perform(get("/value"))
+                    .andExpect(jsonPath("$.data").value(42));
+        });
     }
 
     @Test
     void disabledKeepsRawResultAndExceptionHandling() {
-        context.withPropertyValues("aj.unified-response.enabled=false").run(ctx -> {
+        context.withPropertyValues("aj.unified-response.enabled=false", "aj.global-exception-handler.enabled=true").run(ctx -> {
             assertThat(ctx).doesNotHaveBean(UnifiedResponseAdvice.class);
             var mvc = MockMvcBuilders.webAppContextSetup(ctx).addFilters(new TraceXFilter(false)).build();
             mvc.perform(get("/value")).andExpect(content().string("42"));

@@ -5,6 +5,7 @@ import com.ajaxjs.framework.mvc.filter.RequestLogger;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.core.annotation.AnnotatedElementUtils;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.converter.HttpMessageNotReadableException;
@@ -21,11 +22,13 @@ import java.util.stream.Collectors;
 
 /**
  * 将 MVC 异常转换为 {@link ResponseResultWrapper}，并把已处理的异常交给请求日志。
+ * 默认关闭，设置 {@code aj.global-exception-handler.enabled=true} 可开启统一异常处理。
  * <p>优先采用 {@link ErrorResponse} 的状态码和响应头，其次读取异常类型的 {@link ResponseStatus}。
  * 服务端错误仅在日志中保留异常详情。
  */
 @Slf4j
 @RestControllerAdvice
+@ConditionalOnProperty(prefix = "aj.global-exception-handler", name = "enabled", havingValue = "true")
 public class GlobalExceptionHandler {
     /**
      * 合并字段和对象的校验消息，去除空白和重复项。

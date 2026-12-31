@@ -44,7 +44,8 @@ import static org.junit.jupiter.api.Assertions.*;
 
 @SpringBootTest(classes = TomcatRequestBodyTest.App.class, webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT,
         properties = {"server.address=127.0.0.1", "server.tomcat.threads.max=1", "server.tomcat.threads.min-spare=1",
-                "aj.request-log.enabled=true", "aj.request-log.log-body=true"})
+                "aj.request-log.enabled=true", "aj.request-log.log-body=true",
+                "aj.unified-response.enabled=true", "aj.global-exception-handler.enabled=true"})
 @DirtiesContext
 class TomcatRequestBodyTest {
     @Configuration(proxyBeanMethods = false)

@@ -45,7 +45,8 @@ import static org.junit.jupiter.api.Assertions.*;
 
 @SpringBootTest(classes = TomcatThreadReuseTest.App.class, webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT,
         properties = {"server.address=127.0.0.1", "server.tomcat.threads.max=1", "server.tomcat.threads.min-spare=1",
-                "spring.threads.virtual.enabled=false", "aj.request-log.enabled=true"})
+                "spring.threads.virtual.enabled=false", "aj.request-log.enabled=true",
+                "aj.unified-response.enabled=true", "aj.global-exception-handler.enabled=true"})
 @DirtiesContext
 class TomcatThreadReuseTest {
     record Completion(Thread thread, int clientPort, Object error, String action) {

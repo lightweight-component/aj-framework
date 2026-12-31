@@ -26,13 +26,13 @@ import tools.jackson.databind.json.JsonMapper;
 
 /**
  * 在 MVC 消息转换器写出正文前包装业务结果，并为已有包装对象核对链路标识。
- * 默认启用，设置 {@code aj.unified-response.enabled=false} 可关闭自动包装。
+ * 默认关闭，设置 {@code aj.unified-response.enabled=true} 可开启自动包装。
  * <p>通过 {@link PureOutput} 标记的接口、显式返回的 {@link HttpEntity} 及资源下载保留原有输出。
  */
 @RestControllerAdvice
-@ConditionalOnProperty(prefix = "aj.unified-response", name = "enabled", havingValue = "true", matchIfMissing = true)
+@ConditionalOnProperty(prefix = "aj.unified-response", name = "enabled", havingValue = "true")
 @RequiredArgsConstructor
-public class UnifiedResponseAdvice implements ResponseBodyAdvice<Object> {
+    public class UnifiedResponseAdvice implements ResponseBodyAdvice<Object> {
     /**
      * MVC 已选定字符串转换器时，用于将包装对象序列化为 JSON 文本。
      */

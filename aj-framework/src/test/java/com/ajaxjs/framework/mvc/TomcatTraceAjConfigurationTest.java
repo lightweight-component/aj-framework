@@ -63,6 +63,8 @@ class TomcatTraceAjConfigurationTest {
     @Test
     void defaultMvcAsyncRequestHasTraceWithoutLoggingOrCaching(ServletWebServerApplicationContext context) throws Exception {
         assertTrue(context.getBeansOfType(RequestLogger.class).isEmpty());
+        assertTrue(context.getBeansOfType(UnifiedResponseAdvice.class).isEmpty());
+        assertTrue(context.getBeansOfType(GlobalExceptionHandler.class).isEmpty());
         assertEquals(1, context.getBeansOfType(TraceXFilter.class).size());
         assertSame(context.getBean(TracedTaskExecutor.class), context.getBean("applicationTaskExecutor"));
         int port = context.getWebServer().getPort();
@@ -71,9 +73,8 @@ class TomcatTraceAjConfigurationTest {
                 .POST(HttpRequest.BodyPublishers.ofString("{\"name\":\"张三\"}")).build();
         var response = HttpClient.newHttpClient().send(request, HttpResponse.BodyHandlers.ofString());
         assertEquals(200, response.statusCode(), response.body());
-        var json = JsonMapper.builder().build().readTree(response.body());
-        assertEquals("mvc-trace", json.get("traceId").asString());
-        var data = json.get("data");
+        var data = JsonMapper.builder().build().readTree(response.body());
+        assertFalse(data.has("data"));
         assertEquals("张三", data.get("name").asString());
         assertFalse(data.get("cached").asBoolean());
         assertEquals("mvc-trace", data.get("trace").asString());
